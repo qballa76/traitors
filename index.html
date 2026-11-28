@@ -2618,7 +2618,22 @@ function ghostSync(){
   S.ghostSent = S.ghostSent||[];
   ghosts.filter(g=>!S.ghostSent.includes(g.name)).forEach(g => { S.ghostSent.push(g.name); publish(g.pt, {k:"ghost", g: S.ghtid, t: tr.split(",")}); });
 }
-function save(){ if (S){ paceCheck(); ghostSync(); } try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} broadcast(); }
+let lastSnap = null;
+function snapNow(){ const h = S.hist; S.hist = undefined; const j = JSON.stringify(S); S.hist = h; return j; }
+function histTrack(){
+  const tag = S.phase+"|"+S.round;
+  if (lastSnap && lastSnap.tag !== tag){ S.hist = (S.hist||[]).concat([lastSnap.j]).slice(-6); }
+  lastSnap = {tag, j: snapNow()};
+}
+const PH_NAME = {lobby:"the lobby", mission:"the challenge", table:"the round table", night:"night", breakfast:"breakfast", final:"the endgame", over:"the game over screen"};
+function goBack(){
+  if (!S.hist || !S.hist.length) return;
+  const hist = S.hist.slice(0,-1), prev = JSON.parse(S.hist[S.hist.length-1]);
+  S = prev; S.hist = hist; S.pausedAt = null; S.dueFor = null; S.dueAt = null; S.dueFired = false;
+  lastSnap = null; logit("Host went back to "+(PH_NAME[S.phase]||S.phase)+".");
+  save(); render();
+}
+function save(){ if (S){ paceCheck(); ghostSync(); try{ histTrack(); }catch(e){} } try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} broadcast(); }
 // ---------- auto pacing ----------
 const SHARE = {mission:.35, table:.35, night:.15, breakfast:.15};
 const DUE_LABEL = {mission:"Round table", table:"Voting", night:"Breakfast", breakfast:"Breakfast entrance"};
@@ -3264,7 +3279,7 @@ function renderHost(){
   <div class="card"><h3>The players</h3><div class="roster">${S.players.map(chip).join("")}</div></div>
   ${S.log.length?`<div class="card"><h3>What has happened</h3><div class="log">${S.log.map(l=>`<div>${esc(l)}</div>`).join("")}</div></div>`:""}
   <p class="small muted" id="quota">${quotaText()}</p>
-  <div class="row"><button class="ghost" id="roleChk">Check a role on this phone</button><button class="ghost" id="links">Personal links</button>${(S.phase==="mission"||S.phase==="table")&&!S._final?`<button class="ghost" id="toFinal">Time's up: go to the endgame</button>`:""}<button class="ghost" id="home">Home</button><button class="ghost" id="reset">End and reset</button></div>`;
+  <div class="row"><button class="ghost" id="roleChk">Check a role on this phone</button><button class="ghost" id="links">Personal links</button>${(S.phase==="mission"||S.phase==="table")&&!S._final?`<button class="ghost" id="toFinal">Time's up: go to the endgame</button>`:""}<button class="ghost" id="home">Home</button>${(S.hist&&S.hist.length)?`<button class="ghost" id="goBack">↩ Back to ${esc(PH_NAME[JSON.parse(S.hist[S.hist.length-1]).phase]||"the last step")}</button>`:""}<button class="ghost" id="reset">End and reset</button></div>`;
   wireHost();
 }
 function chip(p){
@@ -3359,6 +3374,7 @@ function breakfastCard(){
 
 function wireHost(){
   $("#home").onclick = () => { view="home"; render(); };
+  const gb = $("#goBack"); if (gb) gb.onclick = () => { const pv = JSON.parse(S.hist[S.hist.length-1]); confirmBox("Go back to "+(PH_NAME[pv.phase]||pv.phase)+", round "+pv.round+"? Everything since then is undone on this phone (votes, murders, shields) and every page updates.", "Go back", goBack); };
   $("#reset").onclick = () => confirmBox("End this game and start over? Roles will be lost.", "End and reset", () => { S=null; try{localStorage.removeItem(KEY);}catch(e){} render(); });
   $("#roleChk").onclick = passPhone;
   $("#links").onclick = linksBox;
@@ -3591,6 +3607,8 @@ function runNightPick(){ // back to picking without re-narration
 }
 function breakfast(){
   let blocked = false;
+  const bfBack = (S.hist&&S.hist.length) ? `<button class="ghost" id="bfBack" style="margin-top:18px">↩ Stop breakfast, back to night</button>` : "";
+  const wireBfBack = () => { const b = $("#bfBack",ov); if (b) b.onclick = () => { try{ speechSynthesis.cancel(); }catch(e){} ov.hidden = true; S.called = []; save(); goBack(); }; };
   const vics = [S.murder, S.murder2].filter(Boolean).filter((k,i,a)=>a.indexOf(k)===i).map(byKey).filter(p => { if (p.shield){ blocked = true; return false; } return p.status==="alive"; });
   const victim = vics[0] || null;
   const queue = alive().filter(p => !vics.includes(p)).map(p=>p.key);
@@ -3601,7 +3619,8 @@ function breakfast(){
   ov.hidden=false;
   ov.innerHTML = `<div class="inner"><div class="eyebrow">Breakfast</div><div class="big">Breakfast is served</div>
     <p class="muted">Everyone wait outside. I'll call you in one at a time.</p>
-    <button class="gold wide" id="call" style="min-height:70px">Call the first guest</button></div>`;
+    <button class="gold wide" id="call" style="min-height:70px">Call the first guest</button>${bfBack}</div>`;
+  wireBfBack();
   say("Breakfast is served. Everyone, wait outside. I will call you in, one at a time.");
   const call = () => {
     if (idx >= queue.length) return finale();
@@ -3610,8 +3629,8 @@ function breakfast(){
     say(p.name + ". Come in to breakfast.");
     ov.innerHTML = `<div class="inner"><div class="eyebrow">Guest ${idx} of ${queue.length + vics.length}</div>
       <div class="big fade">${esc(p.name)}</div><p class="muted">Come in to breakfast.</p>
-      <button class="gold wide" id="call" style="min-height:70px">${idx>=queue.length?"Everyone's called. Who's missing?":"Call the next guest"}</button></div>`;
-    $("#call",ov).onclick = call;
+      <button class="gold wide" id="call" style="min-height:70px">${idx>=queue.length?"Everyone's called. Who's missing?":"Call the next guest"}</button>${bfBack}</div>`;
+    $("#call",ov).onclick = call; wireBfBack();
   };
   const susLine = ""; const _unusedSus = (() => { const g = S.sus||{}; const n = Object.keys(g).length; if (!n || !victim) return "";
     const answer = victim.name;
@@ -3682,6 +3701,7 @@ function renderOver(){
 }
 
 load();
+if (S) { try{ lastSnap = {tag: S.phase+"|"+S.round, j: snapNow()}; }catch(e){} }
 if (S && S.tid) { hostListen(); broadcast(); }
 if (S && S.gid) setTimeout(() => { try{ ghostSync(); localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }, 2000);
 personal = parseToken(location.hash);
