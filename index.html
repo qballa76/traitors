@@ -2606,15 +2606,17 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) setT
 // ---------- state ----------
 let S = null;
 function load(){ try{ const raw = localStorage.getItem(KEY); if(raw) S = JSON.parse(raw); }catch(e){ S = null; } }
+let ghostResent = false;
 function ghostSync(){
   if (!S.gid) return;
   if (S.phase==="over" && !S.wAwarded){ S.wAwarded = true; S.ghostPts = S.ghostPts||{}; Object.entries(S.wpred||{}).forEach(([g,v]) => { if (v===S.winner) S.ghostPts[g] = (S.ghostPts[g]||0) + 2; }); }
   const ghosts = S.players.filter(p=>p.status!=="alive"); if (!ghosts.length) return;
   if (!S.ghtid) S.ghtid = "tg"+rid(18);
+  if (!ghostResent){ ghostResent = true; S.ghostTr = null; S.ghostSent = []; }
   const tr = S.players.filter(p=>p.traitor).map(p=>p.name).join(",");
   if (tr !== S.ghostTr){ S.ghostTr = tr; publish(S.ghtid, {k:"ghost", t: tr.split(",")}); }
   S.ghostSent = S.ghostSent||[];
-  ghosts.filter(g=>!S.ghostSent.includes(g.name)).forEach(g => { S.ghostSent.push(g.name); publish(g.pt, {k:"ghost", g: S.ghtid}); });
+  ghosts.filter(g=>!S.ghostSent.includes(g.name)).forEach(g => { S.ghostSent.push(g.name); publish(g.pt, {k:"ghost", g: S.ghtid, t: tr.split(",")}); });
 }
 function save(){ if (S){ paceCheck(); ghostSync(); } try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} broadcast(); }
 // ---------- auto pacing ----------
@@ -3681,6 +3683,7 @@ function renderOver(){
 
 load();
 if (S && S.tid) { hostListen(); broadcast(); }
+if (S && S.gid) setTimeout(() => { try{ ghostSync(); localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }, 2000);
 personal = parseToken(location.hash);
 window.addEventListener("hashchange", () => { personal = parseToken(location.hash); render(); });
 render();
