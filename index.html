@@ -2520,7 +2520,7 @@ function hostListen(){
     }
     if (S && m.k==="sus"){
       const p = S.players.find(x=>x.pt===topic);
-      if (p && m.round===S.round && S.phase==="night" && (m.a||0)===(S.redo||0)){ S.sus = S.sus||{}; S.sus[p.name] = m.v; save(); }
+      if (p && m.round===S.round && S.phase==="night" && (m.a||0)===(S.redo||0)){ S.sus = S.sus||{}; S.sus[p.name] = m.v; save(); if (view==="host" && ov.hidden && hostReady) render(); }
       return;
     }
     if (S && m.k==="claim"){
@@ -2538,7 +2538,7 @@ function hostListen(){
         publish(r.pt, {k:"joined", round:S.round, tid:S.tid, fellows: traitorsAlive().filter(x=>x.key!==r.key).map(x=>x.name)});
         publish(S.tid, {k:"team", round:S.round, names: traitorsAlive().map(x=>x.name), joined:r.name});
       } else { S.murder = r.key; publish(S.tid, {k:"refused", round:S.round, by:r.name}); publish(r.pt, {k:"refused", round:S.round}); }
-      S.locked = true; S.offer = null; if (hostReady) buzz("The Traitors have chosen."); save(); if (view==="host" && ov.hidden) render(); return;
+      S.locked = true; S.offer = null; save(); if (view==="host" && ov.hidden) render(); return;
     }
     if (!S || m.k!=="pick" || m.round!==S.round || S.phase!=="night" || !S.window || S.locked || S.offer) return;
     if ((m.a||0) !== (S.redo||0) || !Array.isArray(m.v)) return;
@@ -2570,7 +2570,7 @@ function hostListen(){
         publish(vic.pt, {k:"offer", round:S.round, tid:S.tid});
       } else {
         S.murder = vic ? vic.key : null; const v2 = vals[1] ? S.players.find(p=>p.name===vals[1]) : null; S.murder2 = v2 ? v2.key : null;
-        S.locked = true; if (hostReady) buzz("The Traitors have chosen.");
+        S.locked = true;
         publish(S.tid, {k:"lock", round:S.round, v: vals.join(" and ")});
       }
     }
@@ -2633,7 +2633,7 @@ function goBack(){
   lastSnap = null; logit("Host went back to "+(PH_NAME[S.phase]||S.phase)+".");
   save(); render();
 }
-function save(){ if (S){ paceCheck(); ghostSync(); try{ histTrack(); }catch(e){} } try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} broadcast(); }
+function save(){ if (S){ paceCheck(); ghostSync(); try{ nightDoneCheck(); }catch(e){} try{ histTrack(); }catch(e){} } try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} broadcast(); }
 // ---------- auto pacing ----------
 const SHARE = {mission:.35, table:.35, night:.15, breakfast:.15};
 const DUE_LABEL = {mission:"Round table", table:"Voting", night:"Breakfast", breakfast:"Breakfast entrance"};
@@ -2807,7 +2807,7 @@ function paceCard(){
   const next = DUE_LABEL[S.phase];
   if (S.pausedAt) return `<div class="card" style="border-color:var(--gold)"><p>⏸ <b>Timer paused</b> · ${esc(next)} ${esc(leftText())}</p><p class="muted small">Nothing moves on by itself until you resume. The game end time moves back by however long you pause.</p>
    <div class="row"><button class="gold" id="paceResume" style="padding:6px 16px;min-height:44px">▶ Resume</button></div></div>`;
-  const auto = S.phase==="mission" ? "The game moves to the round table by itself." : S.phase==="night" ? (S.locked ? "The Traitors have chosen. Breakfast starts by itself." : "Waiting for the Traitors.") : "This phone buzzes you when it's time.";
+  const auto = S.phase==="mission" ? "The game moves to the round table by itself." : S.phase==="night" ? "This phone buzzes when everyone's done, and breakfast starts by itself at this time." : "This phone buzzes you when it's time.";
   return `<div class="card" style="border-color:var(--gold)"><p>⏱ <b>${esc(next)}</b> at ${esc(new Date(S.dueAt).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}))} · <span id="paceLeft">${esc(leftText())}</span></p><p class="muted small">${auto} Keep this phone's screen on.</p>
    <div class="row"><button class="ghost" id="paceNow" style="padding:6px 12px;min-height:36px">Do it now</button><button class="ghost" id="pace5" style="padding:6px 12px;min-height:36px">+5 min</button><button class="ghost" id="pacePause" style="padding:6px 12px;min-height:36px">⏸ Pause</button></div></div>`;
 }
@@ -3115,7 +3115,7 @@ function murderPanel(P){
   }
   if (lockV !== null){
     return `<div class="card" style="border-color:var(--blood)"><div class="eyebrow">Night</div><h2>${lockV==="-"?"No murder tonight":"It is done"}</h2>
-     <p>${lockV==="-"?"You spared everyone tonight.":`<b style="color:var(--blood)">${esc(lockV)}</b> will not be at breakfast.`} Act natural.</p></div>`;
+     <p>${lockV==="-"?"You spared everyone tonight.":`<b style="color:var(--blood)">${esc(lockV)}</b> will not be at breakfast.`} Act natural, and keep looking at your phone for a bit, like you're still choosing. Everyone else is picking too.</p></div>`;
   }
   if (!murderOpen) return `<div class="card" style="border-color:var(--blood)"><div class="eyebrow">Night</div><p>Night has fallen. Make sure nobody can see your screen.</p><button class="primary wide" id="mOpen">Open your night screen</button></div>`;
   const allT = team.concat(myFellows());
@@ -3354,14 +3354,19 @@ function finalCard(){
      <button data-end="${esc(v.key)}" data-val="again" class="${S.endVotes[v.key]==="again"?"primary":""}" style="flex:1;padding:8px">Banish</button></div></div>`).join("")}</div>
    <button class="primary wide" id="endGo"${all?"":" disabled"}>Reveal the decision</button></div>`;
 }
+function nightCount(){ const a = alive(); const done = a.filter(p => p.traitor ? S.locked : (S.sus||{})[p.name]!==undefined).length; return {done, n:a.length, all: done===a.length}; }
+function nightDoneCheck(){ if (!S || S.phase!=="night" || !S.window) return; const c = nightCount(); const tag = S.round+"|"+(S.redo||0);
+  if (c.all && S.locked && S.nightDoneFor!==tag){ S.nightDoneFor = tag; if (hostReady && view==="host") setTimeout(()=>buzz("Everyone has finished on their phones."), 0); } }
 function nightCard(){
   if (!S.window) return `<div class="card"><p>When you're ready, open the murder window. Each Traitor's page turns into a murder screen, and they choose a victim together on their own phones. Everyone else's page says night has fallen.</p>
   <button class="primary wide" id="openWin">Open the murder window</button></div>
   <div class="card"><h3>Backup: hidden phone</h3><p class="muted small">Only if a Traitor has no phone. Lock this phone in "the turret" and they unlock it with the PIN on their page.</p>
   <button class="wide" id="turret">Use the hidden phone instead</button></div>`;
-  return S.locked
-   ? `<div class="card"><h3>The Traitors have chosen</h3><p>The murder is locked in. Gather everyone for breakfast when you're ready.</p><button class="primary wide" id="toBreak">Go to breakfast</button></div>`
-   : `<div class="card"><h3>The murder window is open</h3><p>The Traitors are choosing on their phones. This screen changes when they agree. Don't watch their faces.</p>
+  const nc = nightCount();
+  return (S.locked && nc.all)
+   ? `<div class="card"><h3>Everyone's done</h3><p>The murder is locked in. Gather everyone for breakfast when you're ready.</p><button class="primary wide" id="toBreak">Go to breakfast</button></div>`
+   : `<div class="card"><h3>The murder window is open</h3><p>Everyone is choosing on their phones. <b>${nc.done} of ${nc.n} done.</b> This screen changes when everyone has finished, so nobody can tell when the Traitors are done. Don't watch faces.</p>
+     <button class="ghost" id="nightSkip">Skip the wait and go to breakfast</button>
      ${S.offer?`<p class="muted small">They've made their move. Waiting on one more thing.</p>`:""}
      <p class="small" id="relay">${relayOK===false?"○ Reconnecting…":"● Live"}</p>
      <button class="ghost" id="closeWin">Close the window with no murder</button></div>`;
@@ -3401,6 +3406,7 @@ function wireHost(){
   const pp = $("#pacePause"); if (pp) pp.onclick = () => { pauseTimers(); save(); render(); };
   const pr = $("#paceResume"); if (pr) pr.onclick = () => { resumeTimers(); S.dueFired = false; save(); render(); };
   const p5 = $("#pace5"); if (p5) p5.onclick = () => { S.dueAt += 5*60000; S.dueFired = false; save(); render(); };
+  const ns = $("#nightSkip"); if (ns) ns.onclick = () => { if (!S.locked) return confirmBox("Someone still has to finish before breakfast can start. Give it another minute.", "OK", ()=>{}); S.window=false; S.phase="breakfast"; S.called=[]; save(); render(); };
   const tb = $("#toBreak"); if (tb) tb.onclick = () => { S.window=false; S.phase="breakfast"; S.called=[]; save(); render(); };
   const cw = $("#closeWin"); if (cw) cw.onclick = () => confirmBox("Close the murder window? Nobody will be murdered this round.", "Close it", () => { S.murder=null; S.locked=true; S.window=false; S.phase="breakfast"; S.called=[]; publish(S.tid,{k:"lock",round:S.round,v:"-"}); save(); render(); });
   const tf = $("#toFinal"); if (tf) tf.onclick = () => confirmBox("Time's up? Skip to the final vote: end the game or banish again.", "Go to the endgame", () => { logit("Time ran out. On to the endgame."); S.phase="final"; S.endVotes={}; save(); render(); });
