@@ -2665,7 +2665,7 @@ function paceTick(){
   if (S.phase==="mission"){ S.phase="table"; S.votes={}; S.candidates=null; S.revotes=0; save(); buzz("Round table time. Gather everyone at the table."); return render(); }
   if (S.phase==="table"){ save(); buzz("Time to vote. Go around the table and enter the votes."); return render(); }
   if (S.phase==="night"){
-    if (S.locked){ S.window=false; S.phase="breakfast"; S.called=[]; save(); buzz("Breakfast time. Everyone wait outside the room."); return render(); }
+    if (S.locked){ S.window=false; S.phase="breakfast"; S.called=[]; save(); buzz("Breakfast time. Everyone wait together outside the breakfast room, with this tablet."); return render(); }
     save(); buzz("The Traitors still haven't chosen. Give them a nudge."); return render();
   }
   if (S.phase==="breakfast"){ save(); buzz("Start the breakfast entrance."); return render(); }
@@ -2886,7 +2886,7 @@ function renderPersonal(){
    <div id="roleBox" style="min-height:120px;display:flex;flex-direction:column;gap:10px;justify-content:center;text-align:center"></div></div>
   <div id="roster"></div>
   <div class="card"><h3>How tonight works</h3>
-   <p>The game runs in the background all evening. This page updates by itself when something happens: a <b>shield challenge</b>, a <b>round table</b> where we vote someone out, <b>night</b>, and <b>breakfast</b>, where you're called in one at a time. Whoever isn't called was murdered.</p></div>`;
+   <p>The game runs in the background all evening. This page updates by itself when something happens: a <b>shield challenge</b>, a <b>round table</b> where we vote someone out, <b>night</b>, and <b>breakfast</b>, where everyone waits together outside and the tablet sends you in one at a time. Whoever is left outside was murdered.</p></div>`;
   const box = $("#roleBox");
   const show = e => { if(e) e.preventDefault(); box.innerHTML = t
     ? `<div class="big role-t fade" style="font-family:var(--display);font-size:3rem">Traitor</div><p>Lie, deflect and survive. When night falls, this page becomes your murder screen.</p>${fellows.length?`<p>Your fellow Traitors: <b style="color:var(--blood)">${fellows.map(esc).join(", ")}</b></p>`:`<p>You are the only Traitor.</p>`}<p class="muted small">Backup PIN for the hidden phone: ${esc(pinOf(code))}</p>`
@@ -2952,8 +2952,8 @@ function maybeAlert(){
   else if (live.dbl && prev.split("|").slice(0,2).join("|")===key.split("|").slice(0,2).join("|") && prev.split("|")[8]==="false") msg = "Double murder tonight! Check your page.";
   else if (live.phase==="night" && live.redo) msg = "Not over yet! Open your night screen and pick again.";
   else if (traitorWin) msg = "Night has fallen. Open your night screen.";
-  else if (live.phase==="breakfast" && called) msg = "You've been called. Come in to breakfast!";
-  else msg = ({lobby:"The game is starting.", mission:"Shield challenge! Head to the table.", table:"Round table! Time to vote.", night:"Night has fallen. Open your night screen.", breakfast:"Breakfast! Wait outside to be called in.", final:"The endgame! Everyone to the table."})[live.phase] || "Something happened in the game.";
+  else if (live.phase==="breakfast" && called) msg = "It's your turn. Go in to breakfast!";
+  else msg = ({lobby:"The game is starting.", mission:"Shield challenge! Head to the table.", table:"Round table! Time to vote.", night:"Night has fallen. Open your night screen.", breakfast:"Breakfast! Wait outside with everyone. The tablet will send you in.", final:"The endgame! Everyone to the table."})[live.phase] || "Something happened in the game.";
   buzz(msg);
 }
 function renderLive(){
@@ -2978,7 +2978,7 @@ function renderLive(){
     else if (live.phase==="final") head = "The endgame";
     else if (live.phase==="night") head = "Night has fallen";
     else if (live.phase==="breakfast"){ head = "Breakfast";
-      body = (live.called||[]).includes(me) ? `<b style="color:var(--gold)">You've been called. Come in to breakfast.</b>` : `Wait outside the breakfast room. You'll be called in one at a time.`; }
+      body = (live.called||[]).includes(me) ? `<b style="color:var(--gold)">It's your turn. Go in to breakfast.</b>` : `Wait together outside the breakfast room. The tablet will send you in one at a time.`; }
     const shield = (mine.sh || (myShield && myShield.round===live.round && myShield.on && live.phase!=="breakfast")) ? `<p style="color:var(--gold)">🛡 ${myShield&&myShield.ghost?"The ghosts have secretly given you a shield. ":""}You hold a shield. You can't be murdered tonight.${live.players.some(p=>p.sh)?"":" Nobody else knows unless you tell them."}</p>` : "";
     html += `<div class="card"><div class="eyebrow">Round ${live.round}</div><h2>${head}</h2><p>${body}</p>${shield}</div>`;
     if (live.dbl && ["mission","table","night"].includes(live.phase)) html += `<div class="card" style="border-color:var(--blood)"><p>🔪 <b style="color:var(--blood)">Double murder tonight.</b> The game is running behind, so the Traitors will murder two people tonight. Two people will be left outside at breakfast.</p></div>`;
@@ -3075,7 +3075,7 @@ function ghostPanel(P, mine){
      <p>Who wins the game? 2 points if you're right.</p>
      <div class="row"><button data-wp="faithful" class="${myWPred==="faithful"?"gold":""}" style="flex:1">Faithful</button><button data-wp="traitors" class="${myWPred==="traitors"?"gold":""}" style="flex:1">Traitors</button></div>
      <p class="small">Your points: <b>${pts}</b>${board.length?` · Ghost leaderboard: ${board.map(([n,v])=>`${esc(n)} ${v}`).join(", ")}`:""}</p></div>`;
-  h += `<div class="card"><h3>4. Want a job?</h3><p>Ask the host for a ghost job: run the shield challenges, keep score, or work the game phone for votes and the breakfast calls.</p></div>`;
+  h += `<div class="card"><h3>4. Want a job?</h3><p>Ask the host for a ghost job: run the shield challenges, keep score, or work the game phone for votes and sending people in at breakfast.</p></div>`;
   return h;
 }
 let mySus = null, myList = [], submitted = false, lastPicks = null;
@@ -3379,8 +3379,8 @@ function nightCard(){
      <button class="ghost" id="closeWin">Close the window with no murder</button></div>`;
 }
 function breakfastCard(){
-  return `<div class="card"><h3>The breakfast entrance</h3><p>Everyone waits outside the breakfast room. Put this phone just inside the room with the volume up. It calls survivors in one at a time, in random order. Whoever is left outside at the end was murdered.</p>
-  <p class="muted small">Each person who walks in taps <b>Call the next guest</b>.</p>
+  return `<div class="card"><h3>The breakfast entrance</h3><p>Everyone waits together outside the breakfast room, with this tablet. It sends survivors in one at a time, in random order. The last person sent in takes the tablet in with them. Whoever is left outside at the end was murdered.</p>
+  <p class="muted small">Whoever is holding the tablet taps <b>Send the next guest in</b> once each person has gone in.</p>
   <button class="primary wide" id="bfast">Start the breakfast entrance</button></div>`;
 }
 
@@ -3576,7 +3576,7 @@ function announceText(){
     mission:"Shield challenge starting in 5 minutes! Winners get a shield that protects them from murder tonight.",
     table:"Round table in 5 minutes. Time to banish someone. Bring your suspicions."+end,
     night:"Night has fallen. Everyone, open your night screen.",
-    breakfast:"Breakfast time. Everyone wait outside the breakfast room. You'll be called in one at a time.",
+    breakfast:"Breakfast time. Everyone wait together outside the breakfast room. The tablet will send you in one at a time.",
     final:"Endgame. Everyone left, to the table now. Decide: end the game or banish again.",
     over:"The game is over."
   })[S.phase] || "";
@@ -3587,7 +3587,7 @@ function announceCard(){
     mission:"Shield challenge starting in 5 minutes! Winners get a shield that protects them from murder tonight.",
     table:"Round table in 5 minutes. Time to banish someone. Bring your suspicions."+end,
     night:"Night has fallen. Check your page. Breakfast will be called soon.",
-    breakfast:"Breakfast time. Everyone wait outside the breakfast room. You'll be called in one at a time.",
+    breakfast:"Breakfast time. Everyone wait together outside the breakfast room. The tablet will send you in one at a time.",
     final:"Endgame. Everyone left, to the table now. It's time to decide whether to end the game or banish again."
   }[S.phase];
   if (!m) return "";
@@ -3631,18 +3631,19 @@ function breakfast(){
     S.phase = alive().length<=S.finalSize ? "final" : "mission"; S.endVotes={}; save(); render(); };
   ov.hidden=false;
   ov.innerHTML = `<div class="inner"><div class="eyebrow">Breakfast</div><div class="big">Breakfast is served</div>
-    <p class="muted">Everyone wait outside. I'll call you in one at a time.</p>
-    <button class="gold wide" id="call" style="min-height:70px">Call the first guest</button>${bfBack}</div>`;
+    <p class="muted">Everyone stay together out here. I'll send you in one at a time. The last person in takes this tablet with them.</p>
+    <button class="gold wide" id="call" style="min-height:70px">Send the first guest in</button>${bfBack}</div>`;
   wireBfBack();
-  say("Breakfast is served. Everyone, wait outside. I will call you in, one at a time.");
+  say("Breakfast is served. Everyone, stay together out here. I will send you in, one at a time.");
   const call = () => {
     if (idx >= queue.length) return finale();
     const p = byKey(queue[idx++]);
     S.called = (S.called||[]).concat(p.name); save();
-    say(p.name + ". Come in to breakfast.");
+    const last = idx>=queue.length;
+    say(p.name + (last ? ". Go in to breakfast, and take the tablet with you." : ". Go in to breakfast."));
     ov.innerHTML = `<div class="inner"><div class="eyebrow">Guest ${idx} of ${queue.length + vics.length}</div>
-      <div class="big fade">${esc(p.name)}</div><p class="muted">Come in to breakfast.</p>
-      <button class="gold wide" id="call" style="min-height:70px">${idx>=queue.length?"Everyone's called. Who's missing?":"Call the next guest"}</button>${bfBack}</div>`;
+      <div class="big fade">${esc(p.name)}</div><p class="muted">${last?"Go in to breakfast, and <b>take this tablet in with you</b>.":"Go in to breakfast."}</p>
+      <button class="gold wide" id="call" style="min-height:70px">${last?"I'm inside with the tablet. Who's missing?":"Send the next guest in"}</button>${bfBack}</div>`;
     $("#call",ov).onclick = call; wireBfBack();
   };
   const susLine = ""; const _unusedSus = (() => { const g = S.sus||{}; const n = Object.keys(g).length; if (!n || !victim) return "";
