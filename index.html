@@ -58,7 +58,7 @@ textarea{min-height:150px;resize:vertical}
 .bar i{display:block;height:12px;background:var(--blood);border-radius:3px}
 .bar em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--muted)}
 .log{font-size:.9rem;color:var(--muted);display:flex;flex-direction:column;gap:4px}
-.overlay{position:fixed;inset:0;z-index:50;background:#070405;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:22px;
+.overlay{position:fixed;inset:0;z-index:50;background:#070405;display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;text-align:center;gap:22px;
   padding:calc(env(safe-area-inset-top,0px) + 24px) max(20px, env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 24px) max(20px, env(safe-area-inset-left,0px));overflow-y:auto}
 .overlay .big{font-family:var(--display);font-size:clamp(2.2rem,11vw,4rem);line-height:1.05}
 .overlay .role-t{color:var(--blood)} .overlay .role-f{color:var(--faith)}
@@ -2715,7 +2715,8 @@ function cgTeams(){ const p = cgShuffle(alive()); const h = Math.ceil(p.length/2
 function cgLauncher(){
   if (!S.shields || !S.secretShields) return "";
   return `<div class="card"><h3>🎲 Play the challenge on this tablet</h3><p class="muted small">Pick a game. The winners go straight into the lucky draw below.</p>
-    <div class="victims"><button data-cg="trivia">Team trivia</button><button data-cg="charades">Charades</button><button data-cg="draw">Pictionary</button><button data-cg="hum">Hum that tune</button><button data-cg="watch">Stopwatch race</button></div></div>`;
+    <div class="victims"><button data-cg="trivia">Team trivia</button><button data-cg="charades">Charades</button><button data-cg="draw">Pictionary</button><button data-cg="hum">Hum that tune</button><button data-cg="watch">Stopwatch race</button><button data-cg="hotcold">Hot or cold</button></div>
+    <button class="gold wide" data-cg="lib" style="margin-top:8px">🎲 All ${CG_LIB.length} games: pick by what you have on hand</button></div>`;
 }
 function cgStart(kind){
   const used = (S.cgUsed = S.cgUsed || {});
@@ -2724,7 +2725,7 @@ function cgStart(kind){
   let order = cgShuffle(deck.filter(i=>!seen.includes(i))); if (order.length < 8) order = cgShuffle(deck);
   cg = {kind, teams: cgTeams(), score:[0,0], turn:0, order, idx:0, shown:false, endAt:null, turns:0, maxTurns:4, times:{}, run:null, topN:2, intro:true, q:[[],[]], last:[null,null], player:null, reader:null};
   if (kind==="trivia") cg.maxQ = 8;
-  ov.hidden = false; cgRender();
+  ov.hidden = false; ov.scrollTop = 0; cgRender();
 }
 // Random picks: everyone on a team gets a turn before anyone goes twice.
 function cgNext(t){
@@ -2732,6 +2733,7 @@ function cgNext(t){
   const k = cg.q[t].shift(); cg.last[t] = k; return k;
 }
 function cgPickTurn(){
+  if (cg.kind==="lib") return libPick();
   cg.player = cgNext(cg.turn);
   if (cg.kind==="trivia"){ const o = cg.teams[1-cg.turn]; cg.reader = o[Math.floor(Math.random()*o.length)]; }
 }
@@ -2743,11 +2745,13 @@ const CG_STEPS = {
   hum: ["Sit with your team.", "Teams take turns. The tablet picks who hums each turn, and everyone gets a go before anyone goes twice.", "Hand the tablet to that player. Only they look at it.", "They tap Start, then hum each song. No words or lyrics. Their team shouts the song name.", "Tap Got it for each right guess, or Skip. When the 60 seconds are up, hand the tablet back. The other team is up next."],
 };
 function cgIntroHtml(){
-  const label = {trivia:"Team trivia", charades:"Charades", draw:"Pictionary", hum:"Hum that tune"}[cg.kind];
-  const len = cg.kind==="trivia" ? `${cg.maxQ} questions` : `${cg.maxTurns} turns, ${cg.maxTurns/2} for each team`;
+  const g = cg.g;
+  const label = g ? g.n : {trivia:"Team trivia", charades:"Charades", draw:"Pictionary", hum:"Hum that tune"}[cg.kind];
+  const len = cg.kind==="trivia" ? `${cg.maxQ} questions` : g && g.f!=="turns" ? `${cg.maxTurns} rounds` : `${cg.maxTurns} turns, ${cg.maxTurns/2} for each team`;
   return `<div class="inner" style="text-align:left"><h2 style="text-align:center">${label}</h2>
     <p>The tablet split everyone into two teams.</p>${cgTeamCard()}
-    <ol>${CG_STEPS[cg.kind].map(x=>`<li style="margin-bottom:6px">${x}</li>`).join("")}</ol>
+    ${g&&g.s.length?`<p><b>You need:</b> ${g.s.map(x=>esc(CG_SUP[x])).join(", ")}</p>`:""}
+    <ol>${(g?g.steps:CG_STEPS[cg.kind]).map(x=>`<li style="margin-bottom:6px">${esc(x)}</li>`).join("")}</ol>${g?`<p><b>Winning:</b> ${esc(g.win)}</p>`:""}
     <p class="muted small">${len}. You can add more at the end.</p>
     <button class="primary wide" id="cgBegin">Teams are ready: start</button><button class="wide" id="cgReteam">Shuffle the teams</button>
     <button class="wide ghost" id="cgQuit">Quit the game</button></div>`;
@@ -2761,7 +2765,230 @@ function cgFinish(keys){
   $("#cgClose",ov).onclick = () => { ov.hidden = true; render(); };
 }
 function cgTeamCard(){
-  return `<div class="row" style="gap:8px;align-items:stretch">${[0,1].map(t=>`<div class="card" style="flex:1;margin:0;${cg.turn===t&&!cg.intro?"border-color:var(--gold)":""}"><div class="eyebrow">Team ${t+1}</div><div class="big">${cg.score[t]}</div><p class="small">${cgNames(cg.teams[t])}</p></div>`).join("")}</div>`;
+  return `<div class="row" style="gap:8px;align-items:stretch">${[0,1].map(t=>`<div class="card" style="flex:1;margin:0;${cg.turn===t&&!cg.intro&&!(cg.g&&cg.g.f!=="turns")?"border-color:var(--gold)":""}"><div class="eyebrow">Team ${t+1}</div><div class="big">${cg.score[t]}</div><p class="small">${cgNames(cg.teams[t])}</p></div>`).join("")}</div>`;
+}
+// ---------- game library: low-setup party games, filtered by what's on hand ----------
+const CG_CATS = ["Pies","Things in a fridge","Dog breeds","Breakfast cereals","Board games","Things at a football game","Pizza toppings","Kitchen tools","Car brands","Disney movies","Things that are orange","Fruits","Vegetables","Sports","Things in a bathroom","Jobs","Farm animals","Zoo animals","Candy bars","Things that fly","Things with wheels","Ice cream flavors","US states","Countries","Holidays","Things you wear in winter","Fast food chains","TV shows","Musical instruments","Things in a classroom","Superheroes","Things at the beach","Drinks","Things that are cold","Things that make noise","Things in a garage","Thanksgiving foods","Things you find in a purse or wallet","Christmas songs","Famous athletes","Things that are round","Things in a toolbox","Card or board games","Movies with animals","Things that are sticky"];
+const CG_TWISTERS = ["She sells seashells by the seashore","Red lorry, yellow lorry","Unique New York","Toy boat","Rubber baby buggy bumpers","Peter Piper picked a peck of pickled peppers","Six slippery snails slid slowly seaward","Irish wristwatch","Truly rural","Fresh French fried fish","A proper copper coffee pot","Betty bought a bit of better butter","Which wristwatches are Swiss wristwatches","Great Greek grape growers grow great Greek grapes","Four fine fresh fish for you"];
+const CG_PHRASES = ["The turkey escaped out the back door and joined a marching band","Grandma hid the last slice of pumpkin pie inside the microwave","Uncle Bob fell asleep during the game and snored louder than the TV","Seven sneaky squirrels stole the stuffing on Saturday night","The Traitor wore fuzzy pink socks to breakfast","Never trust anyone who puts ketchup on mashed potatoes","My cousin's goldfish can play the harmonica on Tuesdays","Somebody put cranberry sauce in the coffee pot again","The secret shield is buried under the couch cushions","Twelve tired turkeys tiptoed past the kitchen at midnight"];
+const CG_LINEUP = ["by birthday, January to December (ignore the year)","by first name, A to Z","by height, shortest to tallest","by shoe size, smallest to biggest","by age, youngest to oldest","by how many siblings you have, fewest to most","by middle name, A to Z","by how far you traveled to get here today, closest to farthest"];
+const CG_LETTERS = "ABCDEFGHIJKLMNOPRSTW";
+const CG_SUP = {paper:"Paper & pens", cups:"Plastic cups", coins:"Coins", cards:"Deck of cards", spoons:"Spoons", straws:"Straws", candy:"Small candy or cereal", cookies:"Cookies", crackers:"Saltine crackers", ball:"Ping pong ball", balloons:"Balloons", tp:"Toilet paper", tissues:"Tissues", fruit:"Oranges or apples", bowls:"Bowls or a trash can", stuff:"Random household stuff"};
+// f: turns = teams take timed turns guessing; duel = one (or p) from each team face off; team = whole teams at once.
+// p = players the tablet picks per team each turn (0 = the whole team). t = countdown seconds. timed = stopwatch each team, faster wins.
+const CG_LIB = [
+ {id:"charades", n:"Charades", s:[], f:"builtin"},
+ {id:"draw", n:"Pictionary", s:["paper"], f:"builtin"},
+ {id:"hum", n:"Hum that tune", s:[], f:"builtin"},
+ {id:"trivia", n:"Team trivia", s:[], f:"builtin"},
+ {id:"hotcold", n:"Hot or cold", s:[], f:"duel", p:1, timed:true, cap:180, rounds:4, who:"seeks",
+  steps:["Grab any small object: a coin, a ring, a TV remote, a salt shaker.","The tablet picks one seeker from each team. The Team 1 seeker leaves the room first.","Team 2 hides the object somewhere in the room. It has to be visible without opening a drawer, door or box.","Call the seeker back in and tap their Start button. Everyone else calls out \"hot\" or \"warmer\" when they get closer and \"cold\" or \"colder\" when they move away. No pointing, no other words.","Tap Found it the moment they touch the object. If they haven't found it after 3 minutes, tap Gave up (counts as 3 minutes).","Swap: the Team 2 seeker leaves, Team 1 hides the object, and Team 2's seeker gets timed the same way."],
+  win:"The faster seeker wins the round for their team. The team that wins the most rounds wins."},
+ {id:"describe", n:"Describe it (Catchphrase)", s:[], f:"turns", p:1, t:60, d:"words", who:"gives the clues", peek:"Show the word (clue-giver only)",
+  steps:["Teams take 60-second turns. The tablet picks a clue-giver each turn.","Only the clue-giver looks at the tablet. They describe the word on screen to their own team using any words except the word itself or any part of it.","Not allowed: rhymes, \"sounds like\", spelling it, saying the first letter, or acting it out.","Their team shouts guesses. Tap Got it when someone says it exactly, and the next word appears. Tap Skip to pass (no point).","If the clue-giver breaks a rule, tap Skip instead of Got it. The other team stays silent the whole turn."],
+  win:"One point per word guessed. Most points after all turns wins."},
+ {id:"password", n:"Password (one-word clues)", s:[], f:"turns", p:1, t:60, d:"words", who:"gives one-word clues", peek:"Show the word (clue-giver only)",
+  steps:["Teams take 60-second turns. The tablet picks the clue-giver.","The clue-giver looks at the word and may only say ONE word at a time as a clue. No gestures, no phrases, no part of the word.","Their team guesses after each clue. The clue-giver can give as many single-word clues as they like.","Tap Got it when the team says the exact word. Tap Skip to pass (no point), or if a rule is broken."],
+  win:"One point per word. Most points after all turns wins."},
+ {id:"reverse", n:"Reverse charades", s:[], f:"turns", p:1, t:60, d:"words", who:"guesses (they don't look!)", peek:"Show the word (everyone except the guesser)",
+  steps:["The flip side of charades: the whole team acts and ONE person guesses.","The tablet picks the guesser. They turn their back to the tablet.","The rest of their team looks at the word, then acts it out together. No talking, no mouthing words, no pointing at objects in the room.","The guesser shouts guesses. Tap Got it when they say it exactly, or Skip to pass (no point)."],
+  win:"One point per word guessed. Most points after all turns wins."},
+ {id:"statue", n:"Statue maker", s:[], f:"turns", p:2, t:90, d:"words", who:"", roles:["sculptor","statue"], peek:"Show the word (sculptor only)",
+  steps:["The tablet picks two players from the team: the first is the sculptor, the second is the statue.","Only the sculptor sees the word. They silently move the statue's arms, legs and face into a pose that shows the word. The statue can't move on their own.","The rest of the team guesses. No talking from the sculptor or statue.","Tap Got it when someone says the word exactly, then the sculptor makes the next one. Skip passes (no point). Turns are 90 seconds."],
+  win:"One point per word. Most points after all turns wins."},
+ {id:"forehead", n:"Forehead guess (Heads Up)", s:[], f:"turns", p:1, t:60, d:"words", who:"holds the tablet to their forehead", peek:"Show the word (team only)",
+  steps:["The tablet picks the guesser. They hold the tablet up facing their team, so they can't see it.","Their team gives clues by talking, acting or singing, but can never say the word or any part of it.","The guesser shouts guesses. When they get it, a teammate taps Got it. Skip passes (no point).","60 seconds per turn, then the other team goes."],
+  win:"One point per word. Most points after all turns wins."},
+ {id:"sounds", n:"Sound effects", s:[], f:"turns", p:1, t:60, d:"words", who:"makes the sounds", peek:"Show the word (sound-maker only)",
+  steps:["The tablet picks the sound-maker. Only they see the word.","They can only make noises: no real words, no acting, no pointing. Think whooshing, barking, crunching, beeping.","Their team guesses. Tap Got it for each right answer, or Skip to pass (no point)."],
+  win:"One point per word. Most points after all turns wins."},
+ {id:"fivesec", n:"Five second rule", s:[], f:"turns", p:1, t:60, d:"cats", who:"is in the hot seat", peek:"Show the category",
+  steps:["The tablet picks one player for the hot seat. A player from the OTHER team reads the category out loud, then counts \"5, 4, 3, 2, 1\" out loud at a normal pace.","The hot-seat player must name 3 things in that category before the count hits zero. Their team can't help.","Got all 3 in time? Tap Got it. Otherwise tap Skip. A new category appears either way. Keep going until the 60 seconds are up."],
+  win:"One point per category answered in time. Most points after all turns wins."},
+ {id:"blind", n:"Blind drawing", s:["paper"], f:"turns", p:1, t:60, d:"words", who:"draws with their eyes closed", peek:"Show the word (drawer only)",
+  steps:["The tablet picks the drawer. They look at the word, then close their eyes (no peeking for the whole drawing).","They draw it with eyes shut. No letters, numbers or talking.","Their team guesses. Tap Got it when they say it, and the drawer starts a fresh drawing of the next word. Skip passes (no point)."],
+  win:"One point per word. Most points after all turns wins."},
+ {id:"whoami", n:"Who am I? (sticky notes)", s:["paper"], f:"turns", p:1, t:60, d:"words", who:"asks yes-or-no questions", peek:"Show the word (team only)",
+  steps:["The tablet picks the guesser. A teammate writes the word on a scrap of paper (without the guesser seeing) and sticks or holds it on the guesser's forehead.","The guesser asks only yes-or-no questions (\"Is it food?\", \"Can I hold it?\"). The team may answer only yes, no or maybe.","The guesser can make a guess at any time. Tap Got it when they say it exactly, and write the next one. Skip passes (no point)."],
+  win:"One point per word. Most points after all turns wins."},
+ {id:"rps", n:"Rock paper scissors", s:[], f:"duel", p:1, rounds:6, who:"",
+  steps:["The tablet picks one player from each team to face off.","Both say \"rock, paper, scissors, shoot\" together and throw on \"shoot\". Rock beats scissors, scissors beats paper, paper beats rock. Same throw means throw again.","Best of 3 throws wins the round. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"thumb", n:"Thumb war", s:[], f:"duel", p:1, rounds:6, who:"",
+  steps:["The tablet picks one player from each team. They lock fingers with the same hand (right with right), thumbs up.","Say together: \"1, 2, 3, 4, I declare a thumb war\", then go.","Pin the other player's thumb under yours for a count of 3 to win. Elbows stay on the table and the other fingers stay locked.","Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"stare", n:"Staring contest", s:[], f:"duel", p:1, rounds:6, who:"",
+  steps:["The tablet picks one player from each team. They sit face to face, close enough to see each other's eyes.","On \"go\", both stare into each other's eyes. The first to blink, look away or laugh loses.","Everyone else can make faces or noises behind them, but nobody may touch them. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"nolaugh", n:"Try not to laugh", s:[], f:"duel", p:1, t:30, rounds:6, who:"",
+  steps:["The tablet picks one player from each team.","Team 1's player gets 30 seconds to make Team 2's player laugh or smile, using faces, voices or jokes. No touching. Then they swap for another 30 seconds.","Whoever cracks a smile or laughs first loses the round. If neither does, it's a tie. Tap the result."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"faceoff", n:"Category face-off", s:[], f:"duel", p:1, d:"cats", rounds:8, who:"",
+  steps:["The tablet picks one player from each team. They stand face to face, hands behind their backs.","Someone reads the category on screen out loud.","The first player to slap the table and then shout a correct answer wins the round. A wrong answer gives the round to the other player. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"twister", n:"Tongue twister duel", s:[], f:"duel", p:1, d:"twist", rounds:6, who:"",
+  steps:["The tablet picks one player from each team. Read the tongue twister on screen out loud once.","Team 1's player says it 3 times fast, then Team 2's player does the same.","Everyone else judges: the cleanest and fastest wins. Any stumble, skipped word or restart loses to a clean run. Tap the winner, or Tie if it's too close."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"wordchain", n:"Word chain", s:[], f:"duel", p:1, d:"words", rounds:6, who:"",
+  steps:["The tablet picks one player from each team. The starting word is on screen.","Team 1's player says a word that starts with the LAST letter of that word (\"Turkey\" → \"yellow\"). Then Team 2's player does the same with their word, back and forth.","You lose the round if you take longer than about 3 seconds, repeat a word already said, or say something that isn't a real word. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"cookie", n:"Cookie face", s:["cookies"], f:"duel", p:1, t:60, rounds:5, who:"",
+  steps:["The tablet picks one player from each team. Each tilts their head back and puts a cookie on their forehead.","When the timer starts, they move the cookie from forehead to mouth using only their face. No hands, and nobody may help.","If the cookie falls, they put it back on the forehead and keep going. First to get it into their mouth wins. If nobody does in 60 seconds, it's a tie."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"cracker", n:"Cracker whistle", s:["crackers"], f:"duel", p:1, rounds:5, who:"",
+  steps:["The tablet picks one player from each team. Each gets one saltine cracker.","On \"go\", they eat the whole cracker, then whistle. No drinks allowed.","The first clear, audible whistle wins. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"cupstack", n:"Cup stack race", s:["cups"], f:"duel", p:1, rounds:5, who:"",
+  steps:["Each player needs 6 plastic cups in one stack, mouths down. The tablet picks one player from each team.","On \"go\", build a pyramid (3 on the bottom, 2, then 1 on top), then take it back down into a single stack.","If the pyramid falls, rebuild it from the start. First to finish the single stack wins. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"coins", n:"Coin tower", s:["coins"], f:"duel", p:1, t:60, rounds:5, who:"",
+  steps:["Each player gets a pile of coins (20 or so). The tablet picks one player from each team.","When the timer starts, they stack coins one at a time using only one hand.","When time's up, count the coins in each standing tower. A tower that falls only counts what's still standing. The taller tower wins."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"straw", n:"Straw candy transfer", s:["straws","candy","bowls"], f:"duel", p:1, t:60, rounds:5, who:"",
+  steps:["Each player gets a straw, a bowl of small candy or cereal, and an empty bowl. The tablet picks one player from each team.","When the timer starts, they suck through the straw to pick up one piece at a time and drop it into the empty bowl. No hands.","When time's up, count the pieces moved. Most pieces wins the round."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"spoonnose", n:"Spoon on the nose", s:["spoons"], f:"duel", p:1, rounds:5, who:"",
+  steps:["The tablet picks one player from each team. Each gets a metal spoon.","On \"go\", both hang the spoon on the end of their nose (breathing on it first helps) and let go.","Whoever keeps their spoon hanging longer wins. If both fall in under 3 seconds, try again. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"cardtower", n:"Card tower", s:["cards"], f:"duel", p:1, t:90, rounds:4, who:"",
+  steps:["Split a deck of cards between the two players. The tablet picks one player from each team.","When the timer starts, each builds the tallest card tower they can on the table. No tape, no folding cards.","When time's up, hands off. The taller tower still standing wins. If both fell, it's a tie."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"cardtoss", n:"Card toss", s:["cards","bowls"], f:"duel", p:1, rounds:5, who:"",
+  steps:["Put a bowl (or trash can) about 6 feet away. Each player gets 10 playing cards. The tablet picks one player from each team.","They take turns flicking or tossing one card at a time into the bowl, from behind the line.","After all 10 cards each, the most cards in the bowl wins. A tie goes to a 3-card toss-off."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"plane", n:"Paper airplane", s:["paper"], f:"duel", p:1, t:90, rounds:4, who:"",
+  steps:["The tablet picks one player from each team. Each gets one sheet of paper.","When the timer starts, they have 90 seconds to fold a paper airplane. No tape or scissors.","Both throw from the same line, one at a time. The plane that lands farther away wins the round."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"papertoss", n:"Paper toss", s:["paper","bowls"], f:"duel", p:1, rounds:5, who:"",
+  steps:["Each player crumples 5 balls of paper. Put a bowl or trash can about 8 feet away. The tablet picks one player from each team.","They take turns shooting one ball at a time from behind the line.","After 5 shots each, the most baskets wins. A tie goes to sudden death, one shot each until someone misses."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"bounce", n:"Bounce it in", s:["ball","cups"], f:"duel", p:1, rounds:5, who:"",
+  steps:["Put a cup at the far end of a table. The tablet picks one player from each team.","They take turns bouncing a ping pong ball once off the table so it lands in the cup.","First to land it in the cup wins. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"tissue", n:"Tissue float", s:["tissues"], f:"duel", p:1, rounds:5, who:"",
+  steps:["The tablet picks one player from each team. Each gets one tissue (pull it apart into a single ply if you can).","On \"go\", they toss the tissue up and keep it in the air ONLY by blowing on it. No hands, no fanning.","The first tissue to touch the floor or any furniture loses. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"balloon", n:"Balloon keep-up", s:["balloons"], f:"duel", p:1, rounds:5, who:"",
+  steps:["The tablet picks one player from each team. Each gets a blown-up balloon.","On \"go\", they keep their balloon in the air using only one finger. Players stay in their own space.","Whoever's balloon touches the floor first loses. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"catch", n:"Toss and catch", s:["candy"], f:"duel", p:2, t:60, rounds:4, who:"", roles:["tosser","catcher"],
+  steps:["The tablet picks two players per team: a tosser and a catcher. Each tosser gets a bowl of popcorn, grapes or small candy.","The tosser stands about 6 feet from their catcher. When the timer starts, the tosser throws one piece at a time and the catcher tries to catch it in their mouth. No hands.","When time's up, the pair with the most mouth catches wins."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"spoonrace", n:"Spoon relay", s:["spoons","coins"], f:"team", rounds:3, who:"",
+  steps:["Each team lines up at one side of the room. Each team gets one spoon and one coin (or a grape).","The first player holds the spoon handle in their mouth with the coin in the bowl of the spoon, walks to the far wall and back, then passes the spoon and coin to the next player. No hands touching the coin.","If the coin drops, that player goes back to the start of their lap.","The first team whose last player gets back wins the round. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"knot", n:"Human knot", s:[], f:"team", rounds:2, who:"",
+  steps:["Each team stands in its own tight circle, shoulder to shoulder.","Everyone reaches across the circle with their right hand and grabs someone's hand, then with their left hand grabs a DIFFERENT person's hand. Nobody holds hands with a neighbor.","On \"go\", untangle into one big circle by stepping over, ducking under and turning, without ever letting go.","The first team in a clean circle (some people may face outward, that's fine) wins the round. If someone lets go, that team starts over."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"lineup", n:"Silent line-up", s:[], f:"team", d:"lineup", rounds:3, who:"",
+  steps:["Read the line-up rule on screen out loud. From then on, nobody may talk, mouth words, or write anything. Hand signals are fine.","Both teams race to stand in a line in that order.","When a team thinks they're done, they all raise their hands. Then they say their answers out loud, in order, to check.","If they're right, they win the round. If they're wrong, the other team wins it."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"categories", n:"Categories list", s:["paper"], f:"team", d:"catl", t:60, rounds:3, who:"",
+  steps:["Each team gets one sheet of paper and one pen. Read the category and letter on screen out loud.","When the timer starts, each team writes as many things as they can that fit the category AND start with that letter.","When time's up, read the lists out loud. Cross off anything both teams wrote and anything that doesn't fit.","The team with more answers left wins the round."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"telephone", n:"Telephone race", s:[], f:"team", d:"phrase", rounds:3, who:"",
+  steps:["Each team sits or stands in a line. The first person in each line reads the sentence on the tablet silently. Nobody else looks.","On \"go\", the first person whispers it once to the next person. No repeats. That person whispers what they heard to the next, all the way down.","The last person in each line says what they heard out loud. Then show everyone the real sentence.","The team whose last person got closer to the real sentence wins the round. Tap the winning team."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"count20", n:"Count to 20", s:[], f:"team", t:120, rounds:2, who:"",
+  steps:["Team 1 goes first while Team 2 watches. Team 1 closes their eyes.","They count out loud from 1 to 20, one person at a time, in any order. Nobody plans an order and nobody signals.","If two people say a number at the same time, they start over from 1. The same person can't say two numbers in a row.","When Team 1 finishes 20 or 2 minutes are up, note their highest number. Then Team 2 does the same."],
+  win:"The team that reaches 20, or gets the highest number, wins the round. Most rounds wins."},
+ {id:"alphabet", n:"Alphabet race", s:[], f:"team", d:"cats", rounds:3, who:"",
+  steps:["Read the category on screen out loud.","Teams go back and forth. Team 1 names something in the category starting with A, Team 2 then names one starting with B, then C, and so on. Any player on the team can answer.","Each team has 5 seconds per letter. You can skip Q, X and Z.","The first team that can't come up with an answer in time loses the round. Tap the winner."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"flipcup", n:"Flip cup relay", s:["cups"], f:"team", rounds:3, who:"",
+  steps:["Each team lines up on its own side of a table. Every player has one plastic cup, mouth up, at the table edge.","On \"go\", the first player in each line flicks the bottom of their cup so it flips over and lands mouth down. Keep trying until it lands.","When it lands, the next player in line starts.","The first team whose last player lands their cup wins the round."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"orange", n:"Pass the orange", s:["fruit"], f:"team", rounds:3, who:"",
+  steps:["Each team stands in a line. The first player tucks an orange (or apple) under their chin.","They pass it to the next person's chin, neck to neck. No hands.","If it drops, it goes back to the first person in line and starts again.","The first team to get it to the end of the line wins the round."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"mummy", n:"Mummy wrap", s:["tp"], f:"team", p:1, t:60, rounds:2, who:"is the mummy",
+  steps:["The tablet picks one mummy per team. Each team gets one roll of toilet paper.","When the timer starts, the rest of the team wraps their mummy from shoulders to feet. Leave the face clear.","If the paper rips, tuck the end in and keep going.","When time's up, the ghosts or anyone not playing vote on the best mummy (most covered, least skin showing)."],
+  win:"Each round won is a point for that team. Most points wins."},
+ {id:"memory", n:"Memory tray", s:["stuff","paper"], f:"team", t:60, rounds:2, who:"",
+  steps:["Someone not looking puts 15 random small things on a tray or table (keys, a spoon, a sock, a remote...) and covers them with a towel.","Uncover the tray for 30 seconds so both teams can look. No writing yet. Then cover it.","Start the timer. Each team writes as many items as they remember on one sheet.","When time's up, uncover the tray and check. The team with more correct items wins. Wrong items take a point off."],
+  win:"Each round won is a point for that team. Most points wins."},
+];
+const CG_FMT = {turns:"Teams take turns guessing", duel:"Face-offs: one player from each team", team:"Whole team vs whole team", builtin:"Classics"};
+function libDeck(d){ return d==="words"?CG_WORDS : d==="cats"||d==="catl"?CG_CATS : d==="twist"?CG_TWISTERS : d==="phrase"?CG_PHRASES : d==="lineup"?CG_LINEUP : null; }
+function libPrompt(){ const g = cg.g, dk = libDeck(g.d); if (!dk) return ""; let p = dk[cg.order[cg.idx % cg.order.length]]; if (g.d==="catl") p += " — starting with " + CG_LETTERS[Math.floor(Math.random()*CG_LETTERS.length)]; return p; }
+function cgLibrary(){
+  const have = S.cgHave || [], all = !!S.cgAll;
+  const ok = g => all || g.s.every(x=>have.includes(x));
+  const list = CG_LIB.filter(ok);
+  const groups = ["builtin","turns","duel","team"].map(f => [f, list.filter(g=>g.f===f)]).filter(x=>x[1].length);
+  ov.hidden = false;
+  ov.innerHTML = `<div class="inner" style="text-align:left"><h2 style="text-align:center">Pick a game</h2>
+    <p>Tap what you have on hand. Games that need anything else are hidden.</p>
+    <div class="row" style="flex-wrap:wrap;gap:6px">${Object.entries(CG_SUP).map(([k,l])=>`<button data-have="${k}" class="${have.includes(k)?"gold":""}" style="padding:6px 10px;min-height:36px">${esc(l)}</button>`).join("")}</div>
+    <p class="small">Showing ${list.length} of ${CG_LIB.length} games. <button id="libAll" class="${all?"gold":"ghost"}" style="padding:4px 10px;min-height:32px">${all?"✓ Showing every game":"Show every game anyway"}</button></p>
+    ${groups.map(([f,gs])=>`<h3>${CG_FMT[f]}</h3><div class="stack">${gs.map(g=>`<button data-lib="${g.id}" style="text-align:left;padding:10px 12px"><b>${esc(g.n)}</b><br><span class="small muted">${g.s.length?"Needs: "+g.s.map(x=>esc(CG_SUP[x])).join(", "):"Needs nothing"}</span></button>`).join("")}</div>`).join("")}
+    <button class="wide ghost" id="libClose">Back</button></div>`;
+  ov.querySelectorAll("[data-have]").forEach(b => b.onclick = () => { const k = b.dataset.have; S.cgHave = have.includes(k) ? have.filter(x=>x!==k) : have.concat(k); save(); cgLibrary(); });
+  $("#libAll",ov).onclick = () => { S.cgAll = !all; save(); cgLibrary(); };
+  ov.querySelectorAll("[data-lib]").forEach(b => b.onclick = () => { const g = CG_LIB.find(x=>x.id===b.dataset.lib); if (g.f==="builtin") cgStart(g.id); else cgStartLib(g); });
+  $("#libClose",ov).onclick = () => { ov.hidden = true; render(); };
+}
+function cgStartLib(g){
+  const dk = libDeck(g.d);
+  cg = {kind:"lib", g, teams: cgTeams(), score:[0,0], turn:0, order: dk?cgShuffle(dk.map((x,i)=>i)):[0], idx:0, shown:false, endAt:null, turns:0,
+    maxTurns: g.rounds || 4, intro:true, q:[[],[]], last:[null,null], picks:[[],[]], prompt:"", tt:{}, sw:null};
+  ov.hidden = false; ov.scrollTop = 0; cgRender();
+}
+function libPick(){
+  const g = cg.g, take = t => { const n = Math.min(g.p||0, cg.teams[t].length), out = []; let guard = 0; while (out.length < n && guard++ < 20){ const k = cgNext(t); if (!out.includes(k)) out.push(k); } return out; };
+  cg.picks = g.f==="turns" ? [cg.turn===0?take(0):[], cg.turn===1?take(1):[]] : [take(0), take(1)];
+  cg.prompt = libPrompt(); cg.tt = {}; cg.sw = null; cg.shown = false;
+}
+function libNames(keys){ const r = cg.g.roles; return keys.map((k,i)=>cgWho(k)+(r&&r[i]?` (${r[i]})`:"")).join(" and "); }
+function cgTimerStart(ms, done){
+  cg.endAt = Date.now()+ms; cg.pausedLeft = null; clearInterval(cgTick);
+  cgTick = setInterval(() => { if (!cg || !cg.endAt || cg.pausedLeft!=null) return; const left = Math.ceil((cg.endAt-Date.now())/1000); const t=$("#cgT",ov); if (t) t.textContent = Math.max(0,left);
+    if (left<=0){ clearInterval(cgTick); cgTick=null; try{ navigator.vibrate&&navigator.vibrate([400,150,400]); chime(); }catch(e){} cg.endAt=null; done(); cgRender(); } }, 250);
+}
+function libTimerHtml(){ return `<div class="big" id="cgT">${Math.max(0,Math.ceil(((cg.pausedLeft!=null?Date.now()+cg.pausedLeft:cg.endAt)-Date.now())/1000))}</div><div class="row" style="justify-content:center"><button class="${cg.pausedLeft!=null?"gold":"ghost"}" id="cgPause" style="min-height:48px;padding:6px 22px">${cg.pausedLeft!=null?"▶ Resume":"⏸ Pause"}</button></div>`; }
+function libNextRound(winner){ if (winner===0||winner===1) cg.score[winner]++; else if (winner===2){ cg.score[0]++; cg.score[1]++; } clearInterval(cgTick); cgTick=null; cg.endAt=null; cg.turns++; cg.idx++; cg.turn = 1-cg.turn; libPick(); cgRender(); }
+function libRender(quit){
+  const g = cg.g, over = cg.turns >= cg.maxTurns;
+  let body = "";
+  if (over) body = cgEndHtml();
+  else if (g.f==="turns"){
+    const who = cg.picks[cg.turn], nm = byKey(who[0]).name;
+    if (!cg.endAt) body = `<div class="card" style="margin:8px 0"><p style="font-size:1.2rem">Team ${cg.turn+1} is up. ${who.length>1?libNames(who)+" "+esc(g.who):cgWho(who[0])+" "+esc(g.who)}.</p>
+      <p class="small">Team ${2-cg.turn} stays quiet and watches for rule breaks. ${g.t} seconds.</p><button class="ghost" id="cgRepick" style="padding:6px 12px;min-height:36px">Pick someone else</button></div>
+      <button class="gold wide" id="cgGo" style="min-height:70px">Start ${g.t} seconds</button>`;
+    else body = `<p class="muted small">${esc(nm)} is going for Team ${cg.turn+1}.</p>${libTimerHtml()}${cg.shown?`<p style="font-size:1.8rem;text-align:center"><b>${esc(cg.prompt)}</b></p>`:`<button class="wide" id="cgPeek">${esc(g.peek||"Show the word")}</button>`}
+      <div class="row"><button class="primary" id="cgGot" style="flex:1;min-height:64px">Got it ✓</button><button class="wide" id="cgSkip" style="flex:1;min-height:64px">Skip</button></div>`;
+  } else {
+    const p = g.p ? `<p style="font-size:1.15rem">${[0,1].map(t=>`Team ${t+1}: ${libNames(cg.picks[t])}${g.who?" "+esc(g.who):""}`).join("<br>")}</p><button class="ghost" id="cgRepick" style="padding:6px 12px;min-height:36px">Pick again</button>` : `<p>Everyone on both teams plays.</p>`;
+    const prompt = cg.prompt ? (g.d==="phrase" && !cg.shown ? `<button class="wide" id="cgPeek">Show the sentence (first person in each line only)</button>` : `<p style="font-size:1.5rem;text-align:center"><b>${esc(cg.prompt)}</b></p>`) : "";
+    let act;
+    if (g.timed){
+      const cap = (g.cap||180)*1000;
+      if (cg.sw) act = `<p>${cgWho(cg.picks[cg.sw.t][0])} is seeking for Team ${cg.sw.t+1}…</p><div class="big" id="cgT">0.0</div><div class="row"><button class="gold" id="cgFound" style="flex:1;min-height:72px">Found it!</button><button class="wide" id="cgGive" style="flex:1;min-height:72px">Gave up (${cap/60000}:00)</button></div>`;
+      else {
+        const t = cg.tt[0]==null ? 0 : (cg.tt[1]==null ? 1 : -1);
+        const res = [0,1].filter(x=>cg.tt[x]!=null).map(x=>`Team ${x+1}: ${(cg.tt[x]/1000).toFixed(1)}s`).join(" · ");
+        if (t>=0) act = `${res?`<p>${res}</p>`:""}<p>${cgWho(cg.picks[t][0])} leaves the room. Team ${2-t} hides the object. Then call them back in.</p><button class="gold wide" id="cgSW" style="min-height:64px">Start ${esc(byKey(cg.picks[t][0]).name)}'s clock</button>`;
+        else { const w = cg.tt[0]===cg.tt[1] ? 2 : (cg.tt[0]<cg.tt[1]?0:1); act = `<p>${res}</p><p style="font-size:1.2rem"><b>${w===2?"Dead even! Point each.":`Team ${w+1} wins the round.`}</b></p><button class="primary wide" data-lw="${w}">Next round</button>`; }
+      }
+    } else {
+      const timer = g.t ? (cg.endAt ? libTimerHtml() : (cg.tdone ? `<p class="muted">Time's up!</p>` : `<button class="gold wide" id="cgGo" style="min-height:64px">Start ${g.t} seconds</button>`)) : "";
+      act = `${timer}<div class="row"><button class="primary" data-lw="0" style="flex:1;min-height:56px">Team 1 wins</button><button class="primary" data-lw="1" style="flex:1;min-height:56px">Team 2 wins</button></div><button class="wide" data-lw="-1">Tie, no point</button>`;
+    }
+    body = `<div class="card" style="margin:8px 0">${p}</div>${prompt}${act}`;
+  }
+  ov.innerHTML = `<div class="inner" style="text-align:left"><h2 style="text-align:center">${esc(g.n)}</h2>${cgTeamCard()}
+    <p class="muted small">${g.f==="turns"?"Turn":"Round"} ${Math.min(cg.turns+1,cg.maxTurns)} of ${cg.maxTurns}</p>${body}
+    <details style="margin:10px 0"><summary class="small">How to play</summary><ol class="small">${g.steps.map(x=>`<li>${esc(x)}</li>`).join("")}</ol><p class="small"><b>Winning:</b> ${esc(g.win)}</p></details>${quit}</div>`;
+  const go = $("#cgGo",ov); if (go) go.onclick = () => { if (g.f==="turns"){ cg.shown=false; cgTimerStart(g.t*1000, () => { cg.turns++; cg.turn = 1-cg.turn; cg.idx++; libPick(); }); } else { cg.tdone=false; cgTimerStart(g.t*1000, () => { cg.tdone = true; }); } cgRender(); };
+  const cp = $("#cgPause",ov); if (cp) cp.onclick = () => { if (cg.pausedLeft!=null){ cg.endAt = Date.now()+cg.pausedLeft; cg.pausedLeft = null; } else { cg.pausedLeft = Math.max(0, cg.endAt-Date.now()); } cgRender(); };
+  const pk = $("#cgPeek",ov); if (pk) pk.onclick = () => { cg.shown = true; cgRender(); };
+  const gt = $("#cgGot",ov); if (gt) gt.onclick = () => { cg.score[cg.turn]++; cg.idx++; cg.prompt = libPrompt(); cg.shown = true; cgRender(); };
+  const sk = $("#cgSkip",ov); if (sk) sk.onclick = () => { cg.idx++; cg.prompt = libPrompt(); cg.shown = true; cgRender(); };
+  ov.querySelectorAll("[data-lw]").forEach(b => b.onclick = () => { cg.tdone = false; libNextRound(+b.dataset.lw); });
+  const sw = $("#cgSW",ov); if (sw) sw.onclick = () => { const t = cg.tt[0]==null?0:1; cg.sw = {t, t0:Date.now()}; clearInterval(cgTick); cgTick = setInterval(() => { const e=$("#cgT",ov); if (e && cg && cg.sw) e.textContent = ((Date.now()-cg.sw.t0)/1000).toFixed(1); if (cg && cg.sw && Date.now()-cg.sw.t0 >= (g.cap||180)*1000){ cg.tt[cg.sw.t] = (g.cap||180)*1000; cg.sw = null; clearInterval(cgTick); cgTick=null; try{ chime(); }catch(e){} cgRender(); } }, 100); cgRender(); };
+  const fd = $("#cgFound",ov); if (fd) fd.onclick = () => { cg.tt[cg.sw.t] = Math.min(Date.now()-cg.sw.t0, (g.cap||180)*1000); cg.sw = null; clearInterval(cgTick); cgTick=null; cgRender(); };
+  const gv = $("#cgGive",ov); if (gv) gv.onclick = () => { cg.tt[cg.sw.t] = (g.cap||180)*1000; cg.sw = null; clearInterval(cgTick); cgTick=null; cgRender(); };
 }
 function cgRender(){
   if (!cg) return;
@@ -2777,7 +3004,7 @@ function cgRender(){
     const ranked = Object.entries(cg.times).sort((a,b)=>a[1]-b[1]);
     const run = cg.run ? `<div class="big" id="cgT">0.0</div><p>${esc(byKey(cg.run.key).name)} is going…</p><button class="gold wide" id="cgStop" style="min-height:80px">Stop</button>` : "";
     ov.innerHTML = `<div class="inner" style="text-align:left"><h2 style="text-align:center">Stopwatch race</h2>
-      <p class="muted small">For hot or cold, cup stacking or any race. Tap a name to start their clock, then Stop when they finish.</p>${run}
+      <p class="muted small">For cup stacking or any race against the clock. Tap a name to start their clock, then Stop when they finish.</p>${run}
       ${cg.run?"":(()=>{ const left = alive().filter(p=>!cg.times[p.key]); if (cg.nextUp && !left.some(p=>p.key===cg.nextUp)) cg.nextUp = null;
         return left.length ? `<div class="card" style="margin:8px 0">${cg.nextUp?`<p>Next up: ${cgWho(cg.nextUp)}. Get set, then tap Go.</p><button class="gold wide" id="cgWGo" style="min-height:64px">Go! Start ${esc(byKey(cg.nextUp).name)}'s clock</button><button class="wide" id="cgWPick">Pick someone else</button>`:`<p>${left.length} still to go. Let the tablet pick who's next.</p><button class="primary wide" id="cgWPick">Pick who goes next</button>`}</div><p class="muted small">Or tap a name to start their clock:</p>` : ""; })()}
       ${cg.run?"":`<div class="victims">${alive().map(p=>`<button data-cw="${esc(p.key)}">${esc(p.name)}${cg.times[p.key]?` · ${(cg.times[p.key]/1000).toFixed(1)}s`:""}</button>`).join("")}</div>`}
@@ -2790,6 +3017,7 @@ function cgRender(){
     ov.querySelectorAll("[data-ctop]").forEach(b => b.onclick = () => { cg.topN = +b.dataset.ctop; cgRender(); });
     const st = $("#cgStop",ov); if (st) st.onclick = () => { cg.times[cg.run.key] = Date.now()-cg.run.t0; cg.run = null; cgRender(); };
     const dn = $("#cgDone",ov); if (dn) dn.onclick = () => cgFinish(ranked.slice(0,cg.topN).map(x=>x[0]));
+  } else if (cg.kind==="lib"){ libRender(quit);
   } else if (cg.kind==="trivia"){
     const qi = cg.order[cg.idx]; const q = CG_TRIVIA[qi]; const over = cg.idx >= cg.maxQ || !q;
     ov.innerHTML = `<div class="inner" style="text-align:left"><h2 style="text-align:center">Team trivia</h2>${cgTeamCard()}
@@ -2823,14 +3051,14 @@ function cgRender(){
     const sk = $("#cgSkip",ov); if (sk) sk.onclick = () => { cg.idx++; cg.shown = true; cgRender(); };
   }
   const end = $("#cgEnd",ov); if (end) end.onclick = () => { const w = cg.score[0]===cg.score[1] ? cg.teams[0].concat(cg.teams[1]) : cg.teams[cg.score[0]>cg.score[1]?0:1]; cgFinish(w); };
-  const rp = $("#cgRepick",ov); if (rp) rp.onclick = () => { if (cg.teams[cg.turn].length>1){ const was = cg.player; cg.q[cg.turn].push(was); cg.player = cgNext(cg.turn); if (cg.player===was) cg.player = cgNext(cg.turn); cg.last[cg.turn] = cg.player; } cgRender(); };
+  const rp = $("#cgRepick",ov); if (rp) rp.onclick = () => { if (cg.kind==="lib"){ const pr = cg.prompt, sh = cg.shown; libPick(); cg.prompt = pr; cg.shown = sh; return cgRender(); } if (cg.teams[cg.turn].length>1){ const was = cg.player; cg.q[cg.turn].push(was); cg.player = cgNext(cg.turn); if (cg.player===was) cg.player = cgNext(cg.turn); cg.last[cg.turn] = cg.player; } cgRender(); };
   const more = $("#cgMore",ov); if (more) more.onclick = () => { if (cg.kind==="trivia") cg.maxQ += 2; else cg.maxTurns += 2; cgRender(); };
   const q = $("#cgQuit",ov); if (q) q.onclick = () => { clearInterval(cgTick); cgTick=null; cg = null; ov.hidden = true; render(); };
 }
 function cgEndHtml(){
   const tie = cg.score[0]===cg.score[1]; const w = cg.score[0]>cg.score[1]?0:1;
   return `<p style="font-size:1.2rem"><b>${tie?"It's a tie! Both teams go into the draw.":`Team ${w+1} wins!`}</b></p>
-    <button class="primary wide" id="cgEnd">Put ${tie?"everyone":`Team ${w+1}`} in the lucky draw</button><button class="wide" id="cgMore">Play two more ${cg.kind==="trivia"?"questions":"turns"}</button>`;
+    <button class="primary wide" id="cgEnd">Put ${tie?"everyone":`Team ${w+1}`} in the lucky draw</button><button class="wide" id="cgMore">Play two more ${cg.kind==="trivia"?"questions":(cg.g&&cg.g.f!=="turns"?"rounds":"turns")}</button>`;
 }
 
 let quota = null;
@@ -3434,7 +3662,8 @@ function wireHost(){
   $("#links").onclick = linksBox;
   app.querySelectorAll("[data-shield]").forEach(b => b.onclick = () => { const p=byKey(b.dataset.shield); p.shield=!p.shield; if (S.secretShields) publish(p.pt, {k:"shield", round:S.round, on:p.shield}); save(); render(); });
   app.querySelectorAll("[data-win]").forEach(b => b.onclick = () => { const k=b.dataset.win; S.winners = (S.winners||[]); S.winners = S.winners.includes(k) ? S.winners.filter(x=>x!==k) : S.winners.concat(k); save(); render(); });
-  app.querySelectorAll("[data-cg]").forEach(b => b.onclick = () => cgStart(b.dataset.cg));
+  app.querySelectorAll("[data-cg]").forEach(b => b.onclick = () => { const k = b.dataset.cg, g = CG_LIB.find(x=>x.id===k);
+    if (k==="lib") cgLibrary(); else if (g && g.f!=="builtin") cgStartLib(g); else cgStart(k); });
   const dt = $("#dblT"); if (dt) dt.onclick = () => { if (S.dbl===S.round){ S.dbl = null; S.dblOff = S.round; } else S.dbl = S.round; save(); render(); };
   app.querySelectorAll("[data-gw]").forEach(b => b.onclick = () => { S.ghostWon = S.ghostWon||{}; if (b.dataset.gw==="x") delete S.ghostWon[S.round]; else S.ghostWon[S.round] = b.dataset.gw==="1"; save(); render(); });
   const dr = $("#draw"); if (dr) dr.onclick = () => { const pool = (S.winners||[]).map(byKey).filter(p=>p.status==="alive"); if(!pool.length) return; giveShield(pool[Math.floor(Math.random()*pool.length)]); S.drawn=(S.drawn||0)+1; S.winners=[]; save(); render(); };
