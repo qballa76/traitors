@@ -2722,9 +2722,35 @@ function cgStart(kind){
   const deck = kind==="trivia" ? CG_TRIVIA.map((q,i)=>i) : (kind==="hum" ? CG_SONGS : CG_WORDS).map((w,i)=>i);
   const seen = used[kind==="draw"?"charades":kind] || [];
   let order = cgShuffle(deck.filter(i=>!seen.includes(i))); if (order.length < 8) order = cgShuffle(deck);
-  cg = {kind, teams: cgTeams(), score:[0,0], turn:0, order, idx:0, shown:false, endAt:null, turns:0, maxTurns:4, times:{}, run:null, topN:2};
+  cg = {kind, teams: cgTeams(), score:[0,0], turn:0, order, idx:0, shown:false, endAt:null, turns:0, maxTurns:4, times:{}, run:null, topN:2, intro:true, q:[[],[]], last:[null,null], player:null, reader:null};
   if (kind==="trivia") cg.maxQ = 8;
   ov.hidden = false; cgRender();
+}
+// Random picks: everyone on a team gets a turn before anyone goes twice.
+function cgNext(t){
+  if (!cg.q[t].length){ let q = cgShuffle(cg.teams[t]); if (q.length>1 && q[0]===cg.last[t]) q.push(q.shift()); cg.q[t] = q; }
+  const k = cg.q[t].shift(); cg.last[t] = k; return k;
+}
+function cgPickTurn(){
+  cg.player = cgNext(cg.turn);
+  if (cg.kind==="trivia"){ const o = cg.teams[1-cg.turn]; cg.reader = o[Math.floor(Math.random()*o.length)]; }
+}
+function cgWho(k){ return `<b style="color:var(--gold)">${esc(byKey(k).name)}</b>`; }
+const CG_STEPS = {
+  trivia: ["Sit with your team.", "Each question goes to one team. The tablet picks who answers, and someone from the other team reads it out loud.", "The picked player answers. Their team can whisper help, but they say the final answer. About 10 seconds.", "Wrong or stuck? The other team gets one guess to steal the point.", "Tap Show the answer, then tap who got it. The most points after the last question wins."],
+  charades: ["Sit with your team.", "Teams take turns. The tablet picks who acts each turn, and everyone gets a go before anyone goes twice.", "Hand the tablet to that player. Only they look at it.", "They tap Start, then act out each word with no talking or pointing at things. Their team shouts guesses.", "Tap Got it for each right guess, or Skip. When the 60 seconds are up, hand the tablet back. The other team is up next."],
+  draw: ["Sit with your team, and grab paper and a pen for each team.", "Teams take turns. The tablet picks who draws each turn, and everyone gets a go before anyone goes twice.", "Hand the tablet to that player. Only they look at it.", "They tap Start, then draw each word. No letters, numbers or talking. Their team shouts guesses.", "Tap Got it for each right guess, or Skip. When the 60 seconds are up, hand the tablet back. The other team is up next."],
+  hum: ["Sit with your team.", "Teams take turns. The tablet picks who hums each turn, and everyone gets a go before anyone goes twice.", "Hand the tablet to that player. Only they look at it.", "They tap Start, then hum each song. No words or lyrics. Their team shouts the song name.", "Tap Got it for each right guess, or Skip. When the 60 seconds are up, hand the tablet back. The other team is up next."],
+};
+function cgIntroHtml(){
+  const label = {trivia:"Team trivia", charades:"Charades", draw:"Pictionary", hum:"Hum that tune"}[cg.kind];
+  const len = cg.kind==="trivia" ? `${cg.maxQ} questions` : `${cg.maxTurns} turns, ${cg.maxTurns/2} for each team`;
+  return `<div class="inner" style="text-align:left"><h2 style="text-align:center">${label}</h2>
+    <p>The tablet split everyone into two teams.</p>${cgTeamCard()}
+    <ol>${CG_STEPS[cg.kind].map(x=>`<li style="margin-bottom:6px">${x}</li>`).join("")}</ol>
+    <p class="muted small">${len}. You can add more at the end.</p>
+    <button class="primary wide" id="cgBegin">Teams are ready: start</button><button class="wide" id="cgReteam">Shuffle the teams</button>
+    <button class="wide ghost" id="cgQuit">Quit the game</button></div>`;
 }
 function cgUse(i){ const k = cg.kind==="draw"?"charades":cg.kind; S.cgUsed = S.cgUsed||{}; (S.cgUsed[k] = S.cgUsed[k]||[]).push(i); }
 function cgNames(keys){ return keys.map(k=>esc(byKey(k).name)).join(", "); }
@@ -2735,32 +2761,45 @@ function cgFinish(keys){
   $("#cgClose",ov).onclick = () => { ov.hidden = true; render(); };
 }
 function cgTeamCard(){
-  return `<div class="row" style="gap:8px;align-items:stretch">${[0,1].map(t=>`<div class="card" style="flex:1;margin:0;${cg.turn===t&&cg.kind!=="trivia"?"border-color:var(--gold)":""}"><div class="eyebrow">Team ${t+1}</div><div class="big">${cg.score[t]}</div><p class="small">${cgNames(cg.teams[t])}</p></div>`).join("")}</div>`;
+  return `<div class="row" style="gap:8px;align-items:stretch">${[0,1].map(t=>`<div class="card" style="flex:1;margin:0;${cg.turn===t&&!cg.intro?"border-color:var(--gold)":""}"><div class="eyebrow">Team ${t+1}</div><div class="big">${cg.score[t]}</div><p class="small">${cgNames(cg.teams[t])}</p></div>`).join("")}</div>`;
 }
 function cgRender(){
   if (!cg) return;
   const quit = `<button class="wide ghost" id="cgQuit">Quit the game</button>`;
+  if (cg.intro && cg.kind!=="watch"){
+    ov.innerHTML = cgIntroHtml();
+    $("#cgBegin",ov).onclick = () => { cg.intro = false; cg.turn = Math.random()<.5?0:1; cgPickTurn(); cgRender(); };
+    $("#cgReteam",ov).onclick = () => { cg.teams = cgTeams(); cg.q = [[],[]]; cg.last = [null,null]; cgRender(); };
+    $("#cgQuit",ov).onclick = () => { cg = null; ov.hidden = true; render(); };
+    return;
+  }
   if (cg.kind==="watch"){
     const ranked = Object.entries(cg.times).sort((a,b)=>a[1]-b[1]);
     const run = cg.run ? `<div class="big" id="cgT">0.0</div><p>${esc(byKey(cg.run.key).name)} is going…</p><button class="gold wide" id="cgStop" style="min-height:80px">Stop</button>` : "";
     ov.innerHTML = `<div class="inner" style="text-align:left"><h2 style="text-align:center">Stopwatch race</h2>
       <p class="muted small">For hot or cold, cup stacking or any race. Tap a name to start their clock, then Stop when they finish.</p>${run}
+      ${cg.run?"":(()=>{ const left = alive().filter(p=>!cg.times[p.key]); if (cg.nextUp && !left.some(p=>p.key===cg.nextUp)) cg.nextUp = null;
+        return left.length ? `<div class="card" style="margin:8px 0">${cg.nextUp?`<p>Next up: ${cgWho(cg.nextUp)}. Get set, then tap Go.</p><button class="gold wide" id="cgWGo" style="min-height:64px">Go! Start ${esc(byKey(cg.nextUp).name)}'s clock</button><button class="wide" id="cgWPick">Pick someone else</button>`:`<p>${left.length} still to go. Let the tablet pick who's next.</p><button class="primary wide" id="cgWPick">Pick who goes next</button>`}</div><p class="muted small">Or tap a name to start their clock:</p>` : ""; })()}
       ${cg.run?"":`<div class="victims">${alive().map(p=>`<button data-cw="${esc(p.key)}">${esc(p.name)}${cg.times[p.key]?` · ${(cg.times[p.key]/1000).toFixed(1)}s`:""}</button>`).join("")}</div>`}
       ${ranked.length?`<p><b>Fastest:</b> ${ranked.map(([k,t],i)=>`${i+1}. ${esc(byKey(k).name)} ${(t/1000).toFixed(1)}s`).join(" · ")}</p>`:""}
       ${!cg.run&&ranked.length?`<div class="row"><span>Winners:</span>${[1,2,3].map(n=>`<button data-ctop="${n}" class="${cg.topN===n?"gold":""}">Top ${n}</button>`).join("")}</div>
       <button class="primary wide" id="cgDone">Put the fastest ${Math.min(cg.topN,ranked.length)} in the draw</button>`:""}${cg.run?"":quit}</div>`;
-    ov.querySelectorAll("[data-cw]").forEach(b => b.onclick = () => { cg.run = {key:b.dataset.cw, t0:Date.now()}; cgRender(); });
+    ov.querySelectorAll("[data-cw]").forEach(b => b.onclick = () => { cg.run = {key:b.dataset.cw, t0:Date.now()}; cg.nextUp = null; cgRender(); });
+    const wp = $("#cgWPick",ov); if (wp) wp.onclick = () => { let left = alive().filter(p=>!cg.times[p.key] && p.key!==cg.nextUp); if (!left.length) left = alive().filter(p=>!cg.times[p.key]); cg.nextUp = left[Math.floor(Math.random()*left.length)].key; cgRender(); };
+    const wg = $("#cgWGo",ov); if (wg) wg.onclick = () => { cg.run = {key:cg.nextUp, t0:Date.now()}; cg.nextUp = null; cgRender(); };
     ov.querySelectorAll("[data-ctop]").forEach(b => b.onclick = () => { cg.topN = +b.dataset.ctop; cgRender(); });
     const st = $("#cgStop",ov); if (st) st.onclick = () => { cg.times[cg.run.key] = Date.now()-cg.run.t0; cg.run = null; cgRender(); };
     const dn = $("#cgDone",ov); if (dn) dn.onclick = () => cgFinish(ranked.slice(0,cg.topN).map(x=>x[0]));
   } else if (cg.kind==="trivia"){
     const qi = cg.order[cg.idx]; const q = CG_TRIVIA[qi]; const over = cg.idx >= cg.maxQ || !q;
     ov.innerHTML = `<div class="inner" style="text-align:left"><h2 style="text-align:center">Team trivia</h2>${cgTeamCard()}
-      ${over ? cgEndHtml() : `<p class="muted small">Question ${cg.idx+1} of ${cg.maxQ}. Read it out. Teams shout or write their answer.</p><p style="font-size:1.3rem"><b>${esc(q[0])}</b></p>
-      ${cg.shown?`<p style="color:var(--gold)">Answer: <b>${esc(q[1])}</b></p><div class="row"><button class="primary" data-cpt="0" style="flex:1">Team 1 got it</button><button class="primary" data-cpt="1" style="flex:1">Team 2 got it</button></div><button class="wide" data-cpt="-1">Nobody / both</button>`:`<button class="gold wide" id="cgShow">Show the answer</button>`}`}
+      ${over ? cgEndHtml() : `<p class="muted small">Question ${cg.idx+1} of ${cg.maxQ} · for Team ${cg.turn+1}</p>
+      <div class="card" style="margin:8px 0"><p>1. ${cgWho(cg.reader)} (Team ${2-cg.turn}) reads the question out loud.<br>2. ${cgWho(cg.player)} answers for Team ${cg.turn+1}. Their team can whisper help.<br>3. Wrong or stuck? Team ${2-cg.turn} gets one guess to steal.</p><button class="ghost" id="cgRepick" style="padding:6px 12px;min-height:36px">Pick someone else to answer</button></div>
+      <p style="font-size:1.3rem"><b>${esc(q[0])}</b></p>
+      ${cg.shown?`<p style="color:var(--gold)">Answer: <b>${esc(q[1])}</b></p><div class="row"><button class="primary" data-cpt="0" style="flex:1">Team 1 got it</button><button class="primary" data-cpt="1" style="flex:1">Team 2 got it</button></div><button class="wide" data-cpt="-1">Nobody</button>`:`<button class="gold wide" id="cgShow">Show the answer</button>`}`}
       ${quit}</div>`;
     const sh = $("#cgShow",ov); if (sh) sh.onclick = () => { cg.shown = true; cgRender(); };
-    ov.querySelectorAll("[data-cpt]").forEach(b => b.onclick = () => { const t=+b.dataset.cpt; if (t>=0) cg.score[t]++; cgUse(qi); cg.idx++; cg.shown=false; cgRender(); });
+    ov.querySelectorAll("[data-cpt]").forEach(b => b.onclick = () => { const t=+b.dataset.cpt; if (t>=0) cg.score[t]++; cgUse(qi); cg.idx++; cg.shown=false; cg.turn = 1-cg.turn; cgPickTurn(); cgRender(); });
   } else {
     const deck = cg.kind==="hum" ? CG_SONGS : CG_WORDS;
     const label = {charades:"Charades", draw:"Pictionary", hum:"Hum that tune"}[cg.kind];
@@ -2769,19 +2808,22 @@ function cgRender(){
     const wi = cg.order[cg.idx % cg.order.length];
     let body;
     if (over) body = cgEndHtml();
-    else if (!cg.endAt) body = `<p>Team ${cg.turn+1}: pick one player to ${how}. Only they look at the tablet. Their team has 60 seconds to guess as many as they can.</p><button class="gold wide" id="cgGo" style="min-height:70px">Start 60 seconds</button>`;
-    else body = `<div class="big" id="cgT">${Math.max(0,Math.ceil(((cg.pausedLeft!=null?Date.now()+cg.pausedLeft:cg.endAt)-Date.now())/1000))}</div><div class="row" style="justify-content:center"><button class="${cg.pausedLeft!=null?"gold":"ghost"}" id="cgPause" style="min-height:48px;padding:6px 22px">${cg.pausedLeft!=null?"▶ Resume":"⏸ Pause"}</button></div>${cg.shown?`<p style="font-size:1.8rem;text-align:center"><b>${esc(deck[wi])}</b></p>`:`<button class="wide" id="cgPeek">Show the word (actor only)</button>`}
+    else if (!cg.endAt) body = `<div class="card" style="margin:8px 0"><p style="font-size:1.2rem">Team ${cg.turn+1} is up. ${cgWho(cg.player)} goes.</p>
+      <p>1. Hand the tablet to ${esc(byKey(cg.player).name)}. Only they look at it.<br>2. They tap Start and ${how}.<br>3. Team ${cg.turn+1} guesses as many as they can in 60 seconds. Team ${2-cg.turn} stays quiet.</p>
+      <button class="ghost" id="cgRepick" style="padding:6px 12px;min-height:36px">Pick someone else</button></div><button class="gold wide" id="cgGo" style="min-height:70px">${esc(byKey(cg.player).name)}: start 60 seconds</button>`;
+    else body = `<p class="muted small">${esc(byKey(cg.player).name)} is going for Team ${cg.turn+1}.</p><div class="big" id="cgT">${Math.max(0,Math.ceil(((cg.pausedLeft!=null?Date.now()+cg.pausedLeft:cg.endAt)-Date.now())/1000))}</div><div class="row" style="justify-content:center"><button class="${cg.pausedLeft!=null?"gold":"ghost"}" id="cgPause" style="min-height:48px;padding:6px 22px">${cg.pausedLeft!=null?"▶ Resume":"⏸ Pause"}</button></div>${cg.shown?`<p style="font-size:1.8rem;text-align:center"><b>${esc(deck[wi])}</b></p>`:`<button class="wide" id="cgPeek">Show the word (actor only)</button>`}
       <div class="row"><button class="primary" id="cgGot" style="flex:1;min-height:64px">Got it ✓</button><button class="wide" id="cgSkip" style="flex:1;min-height:64px">Skip</button></div>`;
     ov.innerHTML = `<div class="inner" style="text-align:left"><h2 style="text-align:center">${label}</h2>${cgTeamCard()}<p class="muted small">Turn ${Math.min(cg.turns+1,cg.maxTurns)} of ${cg.maxTurns}</p>${body}${quit}</div>`;
     const go = $("#cgGo",ov); if (go) go.onclick = () => { cg.endAt = Date.now()+60000; cg.shown = false; cgRender();
       clearInterval(cgTick); cgTick = setInterval(() => { if (!cg || !cg.endAt || cg.pausedLeft!=null) return; const left = Math.ceil((cg.endAt-Date.now())/1000); const t=$("#cgT",ov); if (t) t.textContent = Math.max(0,left);
-        if (left<=0){ clearInterval(cgTick); cgTick=null; try{ navigator.vibrate&&navigator.vibrate([400,150,400]); chime(); }catch(e){} cg.endAt=null; cg.turns++; cg.turn = 1-cg.turn; cg.idx++; cgRender(); } }, 250); };
+        if (left<=0){ clearInterval(cgTick); cgTick=null; try{ navigator.vibrate&&navigator.vibrate([400,150,400]); chime(); }catch(e){} cg.endAt=null; cg.turns++; cg.turn = 1-cg.turn; cg.idx++; cgPickTurn(); cgRender(); } }, 250); };
     const cp = $("#cgPause",ov); if (cp) cp.onclick = () => { if (cg.pausedLeft!=null){ cg.endAt = Date.now()+cg.pausedLeft; cg.pausedLeft = null; } else { cg.pausedLeft = Math.max(0, cg.endAt-Date.now()); } cgRender(); };
     const pk = $("#cgPeek",ov); if (pk) pk.onclick = () => { cg.shown = true; cgRender(); };
     const gt = $("#cgGot",ov); if (gt) gt.onclick = () => { cg.score[cg.turn]++; cgUse(wi); cg.idx++; cg.shown = true; cgRender(); };
     const sk = $("#cgSkip",ov); if (sk) sk.onclick = () => { cg.idx++; cg.shown = true; cgRender(); };
   }
   const end = $("#cgEnd",ov); if (end) end.onclick = () => { const w = cg.score[0]===cg.score[1] ? cg.teams[0].concat(cg.teams[1]) : cg.teams[cg.score[0]>cg.score[1]?0:1]; cgFinish(w); };
+  const rp = $("#cgRepick",ov); if (rp) rp.onclick = () => { if (cg.teams[cg.turn].length>1){ const was = cg.player; cg.q[cg.turn].push(was); cg.player = cgNext(cg.turn); if (cg.player===was) cg.player = cgNext(cg.turn); cg.last[cg.turn] = cg.player; } cgRender(); };
   const more = $("#cgMore",ov); if (more) more.onclick = () => { if (cg.kind==="trivia") cg.maxQ += 2; else cg.maxTurns += 2; cgRender(); };
   const q = $("#cgQuit",ov); if (q) q.onclick = () => { clearInterval(cgTick); cgTick=null; cg = null; ov.hidden = true; render(); };
 }
