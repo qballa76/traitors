@@ -3341,6 +3341,7 @@ function tableCard(){
       ${can?`<span class="muted small">On trial, doesn't vote</span>`:`<select id="v_${esc(v.key)}" data-voter="${esc(v.key)}"><option value="">votes for…</option>
        ${cands.filter(c=>c.key!==v.key).map(c=>`<option value="${esc(c.key)}"${S.votes[v.key]===c.key?" selected":""}>${esc(c.name)}</option>`).join("")}</select>`}</div>`;}).join("")}</div>
    ${tl.length?`<hr><div class="tally">${tl.map(([k,n])=>`<div class="bar"><b>${esc(byKey(k).name)}</b><i style="width:${Math.round(n/max*45)}%"></i><em>${n}</em></div>`).join("")}</div>`:""}
+   ${cast?waitingLine(voters.filter(v=>!(S.candidates&&S.candidates.includes(v.key)) && !S.votes[v.key]).map(v=>v.name)):""}
    <button class="primary wide" id="banish"${cast?"":" disabled"}>Count the votes (${cast} cast)</button>
   </div>`;
 }
@@ -3352,9 +3353,14 @@ function finalCard(){
    <div class="stack">${voters.map(v=>`<div class="vote"><span>${esc(v.name)}</span><div class="row" style="gap:6px;flex-wrap:nowrap">
      <button data-end="${esc(v.key)}" data-val="end" class="${S.endVotes[v.key]==="end"?"gold":""}" style="flex:1;padding:8px">End</button>
      <button data-end="${esc(v.key)}" data-val="again" class="${S.endVotes[v.key]==="again"?"primary":""}" style="flex:1;padding:8px">Banish</button></div></div>`).join("")}</div>
+   ${Object.keys(S.endVotes||{}).length?waitingLine(voters.filter(v=>!S.endVotes[v.key]).map(v=>v.name)):""}
    <button class="primary wide" id="endGo"${all?"":" disabled"}>Reveal the decision</button></div>`;
 }
-function nightCount(){ const a = alive(); const done = a.filter(p => p.traitor ? S.locked : (S.sus||{})[p.name]!==undefined).length; return {done, n:a.length, all: done===a.length}; }
+function waitingLine(names){ return names.length ? `<p class="small" style="color:var(--gold)">⏳ Still waiting on: <b>${names.map(esc).join(", ")}</b></p>` : ""; }
+// Night: each player counts as done the moment they submit on their own phone (a Traitor's pick or a Faithful guess),
+// so the waiting list drains one name at a time for everyone and never singles out the Traitors.
+function nightDone(p){ return p.traitor ? !!(S.locked || (S.picks||{})[p.name]) : (S.sus||{})[p.name]!==undefined; }
+function nightCount(){ const a = alive(); const done = a.filter(nightDone).length; return {done, n:a.length, all: done===a.length, waiting: a.filter(p=>!nightDone(p)).map(p=>p.name).sort((x,y)=>x.localeCompare(y))}; }
 function nightDoneCheck(){ if (!S || S.phase!=="night" || !S.window) return; const c = nightCount(); const tag = S.round+"|"+(S.redo||0);
   if (c.all && S.locked && S.nightDoneFor!==tag){ S.nightDoneFor = tag; if (hostReady && view==="host") setTimeout(()=>buzz("Everyone has finished on their phones."), 0); } }
 function nightCard(){
@@ -3366,6 +3372,7 @@ function nightCard(){
   return (S.locked && nc.all)
    ? `<div class="card"><h3>Everyone's done</h3><p>The murder is locked in. Gather everyone for breakfast when you're ready.</p><button class="primary wide" id="toBreak">Go to breakfast</button></div>`
    : `<div class="card"><h3>The murder window is open</h3><p>Everyone is choosing on their phones. <b>${nc.done} of ${nc.n} done.</b> This screen changes when everyone has finished, so nobody can tell when the Traitors are done. Don't watch faces.</p>
+     ${waitingLine(nc.waiting)}
      <button class="ghost" id="nightSkip">Skip the wait and go to breakfast</button>
      ${S.offer?`<p class="muted small">They've made their move. Waiting on one more thing.</p>`:""}
      <p class="small" id="relay">${relayOK===false?"○ Reconnecting…":"● Live"}</p>
